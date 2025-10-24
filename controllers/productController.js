@@ -1,234 +1,377 @@
 import database from "../services/database.js";
+import auditLogService from "../services/auditLogService.js";
 
 export async function getAllProducts(req, res) {
-    console.log(`GET /products is Requested!!.`);
-    try {
-        const query = `
-            SELECT 
-                p.product_id,
-                p.name,
-                p.description,
-                -- เปลี่ยนจาก p.base_price เป็น p.price
-                p.price,
-                p.category,
-                p.image_url,
-                -- ส่วนของ Subquery ที่ดึงตัวเลือกสินค้า ถูกลบออกเนื่องจากอาจยังไม่มีตารางนี้
-                -- หากมีตาราง Product_Options คุณสามารถเพิ่มส่วนนี้กลับเข้าไปได้
-                p.is_available
-            FROM 
-                products p
-            WHERE 
-                p.is_available = TRUE;
-        `;
-        
-        const result = await database.query(query);
-
-        return res.status(200).json(result.rows);
-
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลสินค้า." });
-    }
-}
-
-export async function getProductById(req, res) {
-    const { id } = req.params;
-    console.log(`GET /products/${id} is Requested!!.`);
-
-    try {
-        const query = `
-            SELECT 
-                p.product_id,
-                p.name,
-                p.description,
-                p.price,
-                p.category,
-                p.image_url,
-                p.is_available
-            FROM 
-                products p
-            WHERE 
-                p.product_id = $1; 
-        `;
-        
-        const result = await database.query(query, [id]);
-
-        // ตรวจสอบว่ามีข้อมูลสินค้าที่ค้นหาเจอหรือไม่
-        if (result.rows.length === 0) {
-            return res.status(404).json({ message: "ไม่พบสินค้าที่คุณค้นหา" });
-        }
-
-        // ส่งข้อมูลสินค้า (เฉพาะ object แรก) กลับไป
-        return res.status(200).json(result.rows[0]);
-
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลสินค้า." });
-    }
-}
-
-export async function postProduct(req, res) {
-    console.log("POST /products is requested !!! ");
-    const { name, price, category } = req.body; 
-
-    // ตรวจสอบว่ามีข้อมูล name ส่งมาหรือไม่
-    if (!name) {
-        return res.status(400).json({ message: "กรุณาระบุชื่อสินค้า (name)" });
-    }
-
-    try {
-        const checkQuery = 'SELECT * FROM products WHERE name = $1';
-        const existingProduct = await database.query(checkQuery, [name]);
-
-        if (existingProduct.rows.length > 0) {
-            return res.status(409).json({ message: "มีสินค้านี้อยู่แล้วในระบบ" });
-        }
-
-        const insertQuery = 'INSERT INTO products (name, price, category) VALUES ($1, $2, $3)'; 
-        await database.query(insertQuery, [name, price, category]); 
-
-        return res.status(201).json({ message: "เพิ่มสินค้าเรียบร้อยแล้ว." });
-
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการเพิ่มสินค้า.", error_detail: error.message });
-    }
-}
-
-export async function putProduct(req, res) {
-    const { id } = req.params;
-    const { name, description, price, category, image_url, is_available } = req.body;
-
-    console.log(`PUT /products/${id} is Requested!!.`);
-
-    try {
-        if (name === undefined || description === undefined || price === undefined || category === undefined || is_available === undefined) {
-            return res.status(400).json({ message: "กรุณาส่งข้อมูลสินค้ามาให้ครบถ้วน" });
-        }
-        const query = `
-            UPDATE products
-            SET 
-                name = $2,
-                description = $3,
-                price = $4,
-                category = $5,
-                image_url = $6,
-                is_available = $7
-            WHERE 
-                product_id = $1
-            RETURNING *; -- คำสั่งนี้จะคืนค่าข้อมูลแถวที่เพิ่งอัปเดตกลับมา
-        `;
-
-        const values = [id, name, description, price, category, image_url, is_available];
-        
-        const result = await database.query(query, values);
-        if (result.rowCount === 0) {
-            return res.status(404).json({ message: "ไม่พบสินค้าที่ต้องการอัปเดต" });
-        }
-        return res.status(200).json(result.rows[0]);
-
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการอัปเดตข้อมูลสินค้า." });
-    }
-}
-
-export async function deleteProduct(req, res) {
-    const { id } = req.params;
-
-    console.log(`DELETE /products/${id} is Requested!!.`);
-
-    try {
-        const query = `
-            DELETE FROM products
-            WHERE product_id = $1
-            RETURNING product_id; -- คืนค่า ID ของแถวที่ถูกลบ เพื่อตรวจสอบ
-        `;
-        
-        const result = await database.query(query, [id]);
-        if (result.rowCount === 0) {
-            return res.status(404).json({ message: "ไม่พบสินค้าที่ต้องการลบ" });
-        }
-        return res.status(200).json({ message: `สินค้า ID: ${id} ถูกลบเรียบร้อยแล้ว` });
-
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการลบข้อมูลสินค้า." });
-    }
-}
-
-export async function getProductsBycategories(req, res) {
-    const { categoryName } = req.params;
-    console.log(`GET /products by category: ${categoryName} is Requested!!.`);
-
-    try {
-        const query = `
-            SELECT 
+  console.log(`GET /products is Requested!!.`);
+  try {
+    const query = `
+            SELECT
                 product_id,
                 name,
                 description,
                 price,
-                category,
-                image_url
-            FROM 
-                products
-            WHERE 
-                category ILIKE $1 AND is_available = TRUE;
+                image_url,
+                is_available,
+                category_id
+            FROM
+                products;
         `;
 
-        const result = await database.query(query, [categoryName]);
+    const result = await database.query(query);
 
-        return res.status(200).json(result.rows);
+    return res.status(200).json(result.rows);
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res
+      .status(500)
+      .json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลสินค้า." });
+  }
+}
 
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลสินค้าตามหมวดหมู่." });
+export async function getProductsByCategoryId(req, res) {
+  const { category_id } = req.params;
+
+  try {
+    const query = `
+            SELECT
+                p.product_id,
+                p.name,
+                p.description,
+                p.price,
+                p.image_url,
+                p.is_available,
+                c.category_id
+            FROM
+                products p
+            LEFT JOIN
+                categories c ON p.category_id = c.category_id
+                        WHERE
+                            p.category_id = $1
+                            AND p.is_available = TRUE
+                        ORDER BY p.name;
+                    `;
+    const result = await database.query(query, [category_id]);
+
+    if (result.rows.length === 0) {
+      // Check if category exists
+      const categoryCheck = await database.query(
+        "SELECT * FROM categories WHERE category_id = $1",
+        [category_id],
+      );
+
+      if (categoryCheck.rows.length === 0) {
+        return res.status(404).json({ message: `ไม่พบหมวดหมู่ที่ระบุ` });
+      }
+
+      return res.status(200).json([]); // Return empty array if no products in category
     }
+
+    return res.status(200).json(result.rows);
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res
+      .status(500)
+      .json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลสินค้าตามหมวดหมู่" });
+  }
+}
+
+export async function postProduct(req, res) {
+  console.log("POST /products is requested !!! ");
+  const { name, description, price, category_id, image_url } = req.body;
+
+  if (!name || !price) {
+    return res.status(400).json({ message: "กรุณาระบุชื่อและราคาสินค้า" });
+  }
+
+  try {
+    let categoryName = null;
+    // Check if category exists if provided
+    if (category_id) {
+      const categoryCheck = await database.query(
+        "SELECT name FROM categories WHERE category_id = $1",
+        [category_id],
+      );
+
+      if (categoryCheck.rows.length === 0) {
+        return res.status(400).json({ message: "ไม่พบหมวดหมู่ที่ระบุ" });
+      }
+      categoryName = categoryCheck.rows[0].name;
+    }
+
+    const query = `
+            INSERT INTO products (name, description, price, category_id, image_url, category)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING *;
+        `;
+
+    const values = [
+      name,
+      description || null,
+      price,
+      category_id || null,
+      image_url || null,
+      categoryName,
+    ];
+
+    const result = await database.query(query, values);
+
+    // Get the newly created product with category details
+    const productWithCategory = await database.query(
+      `SELECT p.*, c.name as category_name, c.image_url as category_image
+             FROM products p
+             LEFT JOIN categories c ON p.category_id = c.category_id
+             WHERE p.product_id = $1`,
+      [result.rows[0].product_id],
+    );
+
+    const newProduct = productWithCategory.rows[0];
+
+    // Audit Log
+    const { user_id, username } = req.user; // Assuming these are in the JWT payload
+    const details = `User created new product '${newProduct.name}' (ID: ${newProduct.product_id})`;
+    await auditLogService.logAction(
+      user_id,
+      username,
+      "CREATE_PRODUCT",
+      details,
+      req.ip,
+    );
+
+    return res.status(201).json(newProduct);
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res.status(500).json({ message: "เกิดข้อผิดพลาดในการเพิ่มสินค้า" });
+  }
+}
+
+export async function putProduct(req, res) {
+  const { id } = req.params;
+  const { name, description, price, category_id, image_url, is_available } =
+    req.body;
+
+  try {
+    // Check if product exists
+    const checkQuery = "SELECT * FROM products WHERE product_id = $1";
+    const checkResult = await database.query(checkQuery, [id]);
+
+    if (checkResult.rows.length === 0) {
+      return res.status(404).json({ message: "ไม่พบสินค้าที่ต้องการแก้ไข" });
+    }
+
+    let categoryName = null;
+    // Check if category exists if provided
+    if (category_id) {
+      const categoryCheck = await database.query(
+        "SELECT name FROM categories WHERE category_id = $1",
+        [category_id],
+      );
+
+      if (categoryCheck.rows.length === 0) {
+        return res.status(400).json({ message: "ไม่พบหมวดหมู่ที่ระบุ" });
+      }
+      categoryName = categoryCheck.rows[0].name;
+    }
+
+    const query = `
+            UPDATE products
+            SET
+                name = COALESCE($1, name),
+                description = COALESCE($2, description),
+                price = COALESCE($3, price),
+                category_id = COALESCE($4, category_id),
+                image_url = COALESCE($5, image_url),
+                is_available = COALESCE($6, is_available),
+                category = COALESCE($7, category)
+            WHERE
+                product_id = $8
+            RETURNING *;
+        `;
+
+    const values = [
+      name,
+      description,
+      price,
+      category_id,
+      image_url,
+      is_available,
+      categoryName,
+      id,
+    ];
+
+    const result = await database.query(query, values);
+
+    // Get the updated product with category details
+    const productWithCategory = await database.query(
+      `SELECT p.*, c.name as category_name, c.image_url as category_image
+             FROM products p
+             LEFT JOIN categories c ON p.category_id = c.category_id
+             WHERE p.product_id = $1`,
+      [id],
+    );
+
+    const updatedProduct = productWithCategory.rows[0];
+
+    // Audit Log
+    const { user_id, username } = req.user;
+    const details = `User updated product '${updatedProduct.name}' (ID: ${updatedProduct.product_id})`;
+    await auditLogService.logAction(
+      user_id,
+      username,
+      "UPDATE_PRODUCT",
+      details,
+      req.ip,
+    );
+
+    return res.status(200).json(updatedProduct);
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res.status(500).json({ message: "เกิดข้อผิดพลาดในการอัปเดตสินค้า" });
+  }
+}
+
+export async function deleteProduct(req, res) {
+  const { id } = req.params;
+
+  console.log(`DELETE /products/${id} is Requested!!.`);
+
+  try {
+    const query = `
+            DELETE FROM products
+            WHERE product_id = $1
+            RETURNING *; -- Return the deleted row
+        `;
+
+    const result = await database.query(query, [id]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: "ไม่พบสินค้าที่ต้องการลบ" });
+    }
+
+    const deletedProduct = result.rows[0];
+
+    // Audit Log
+    const { user_id, username } = req.user;
+    const details = `User deleted product '${deletedProduct.name}' (ID: ${id})`;
+    await auditLogService.logAction(
+      user_id,
+      username,
+      "DELETE_PRODUCT",
+      details,
+      req.ip,
+    );
+
+    return res
+      .status(200)
+      .json({ message: `สินค้า ID: ${id} ถูกลบเรียบร้อยแล้ว` });
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res
+      .status(500)
+      .json({ message: "เกิดข้อผิดพลาดในการลบข้อมูลสินค้า." });
+  }
+}
+
+export async function getProductsBycategories(req, res) {
+  const { categoryName } = req.params;
+  console.log(`GET /products by category: ${categoryName} is Requested!!.`);
+
+  try {
+    const query = `
+            SELECT
+                p.product_id,
+                p.name,
+                p.description,
+                p.price,
+                p.image_url,
+                p.is_available,
+                c.category_id,
+                c.name as category_name,
+                c.image_url as category_image
+            FROM
+                products p
+            LEFT JOIN
+                categories c ON p.category_id = c.category_id
+                        WHERE
+                            c.name ILIKE $1
+                            AND p.is_available = TRUE;
+                    `;
+    const result = await database.query(query, [categoryName]);
+
+    return res.status(200).json(result.rows);
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res
+      .status(500)
+      .json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลสินค้าตามหมวดหมู่." });
+  }
 }
 
 export async function getProductOptionsById(req, res) {
-    const { id } = req.params;
-    console.log(`GET /products/${id}/options is Requested!!.`);
+  const { id } = req.params;
+  console.log(`GET /products/${id}/options is Requested!!.`);
 
-    try {
-        const query = `
-            SELECT 
-                option_id, 
-                option_type, 
-                option_name, 
+  try {
+    const query = `
+            SELECT
+                option_id,
+                option_type,
+                option_name,
                 additional_price
-            FROM 
+            FROM
                 product_options
-            WHERE 
-                product_id = $1 
-                AND is_available = TRUE;
+            WHERE
+                product_id = $1
+                AND is_available = TRUE
+            ORDER BY
+                option_type, option_name;
         `;
-        
-        const result = await database.query(query, [id]);
-        return res.status(200).json(result.rows);
 
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลตัวเลือกสินค้า." });
-    }
+    const result = await database.query(query, [id]);
+    
+    // Group options by option_type
+    const groupedOptions = result.rows.reduce((acc, option) => {
+      const { option_type, ...optionData } = option;
+      if (!acc[option_type]) {
+        acc[option_type] = [];
+      }
+      acc[option_type].push({
+        option_id: option.option_id,
+        option_name: option.option_name,
+        additional_price: parseFloat(option.additional_price)
+      });
+      return acc;
+    }, {});
+    
+    return res.status(200).json(groupedOptions);
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res
+      .status(500)
+      .json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลตัวเลือกสินค้า." });
+  }
 }
 
 export async function getAllCategories(req, res) {
-    console.log(`GET /products/categories is Requested!!.`);
+  console.log(`GET /products/categories is Requested!!.`);
 
-    try {
-        const query = `
-            SELECT DISTINCT category 
-            FROM products 
-            ORDER BY category ASC;
+  try {
+    const query = `
+            SELECT
+                category_id,
+                name,
+                image_url
+            FROM
+                categories
+            WHERE
+                is_active = TRUE
+            ORDER BY name ASC;
         `;
-        
-        const result = await database.query(query);
-        const categories = result.rows.map(row => row.category);
-        return res.status(200).json(categories);
 
-    } catch (error) {
-        console.error("Database Query Error:", error);
-        return res.status(500).json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลหมวดหมู่สินค้า." });
-    }
+    const result = await database.query(query);
+    return res.status(200).json(result.rows);
+  } catch (error) {
+    console.error("Database Query Error:", error);
+    return res
+      .status(500)
+      .json({ message: "เกิดข้อผิดพลาดในการดึงข้อมูลหมวดหมู่สินค้า." });
+  }
 }

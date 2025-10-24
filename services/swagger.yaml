@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Tetris Pizza API
-  description: API for an online pizza shop, managing products, toppings, promotions, orders, and addresses.
+  description: API for an online pizza shop, managing products, promotions, orders, and addresses.
   version: 1.0.0
 servers:
   - url: http://localhost:3000
@@ -10,8 +10,6 @@ servers:
 tags:
   - name: Products
     description: API for managing products, categories, and options
-  - name: Toppings
-    description: API for managing pizza toppings
   - name: Promotions
     description: API for managing discount coupons and promotions
   - name: Combo Sets
@@ -20,6 +18,18 @@ tags:
     description: API for managing customer orders and their items
   - name: Addresses
     description: API for managing user addresses
+  - name: Authentication
+    description: API for user authentication and authorization
+  - name: Users
+    description: API for managing user accounts
+  - name: Cart
+    description: API for managing shopping cart
+  - name: Audit Logs
+    description: API for accessing system audit logs
+  - name: Product Options
+    description: API for managing product options and customizations
+  - name: Payments
+    description: API for handling payment processing
 
 paths:
   #========================== Products ==========================
@@ -167,64 +177,101 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/ProductOption'
-
-  #========================== Toppings ==========================
-  /toppings:
-    get:
-      tags:
-        - Toppings
-      summary: Get all available toppings
-      responses:
-        '200':
-          description: A JSON array of toppings
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Topping'
+                  $ref: '#/components/schemas/ProductOption'  
+  #========================== Authentication ==========================
+  /auth/register:
     post:
       tags:
-        - Toppings
-      summary: Add a new topping
+        - Authentication
+      summary: Register a new user
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ToppingInput'
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  example: "John Doe"
+                email:
+                  type: string
+                  format: email
+                  example: "john@example.com"
+                password:
+                  type: string
+                  format: password
+                  example: "securePassword123"
+                phone_number:
+                  type: string
+                  example: "0812345678"
       responses:
         '201':
-          description: Topping created successfully
+          description: User registered successfully
+        '400':
+          description: Invalid input data
+        '409':
+          description: Email already registered
 
-  /toppings/category/{category}:
-    get:
+  /auth/login:
+    post:
       tags:
-        - Toppings
-      summary: Get toppings by category
-      parameters:
-        - name: category
-          in: path
-          required: true
-          schema:
-            type: string
-            example: "Meat"
+        - Authentication
+      summary: Login user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "john@example.com"
+                password:
+                  type: string
+                  format: password
+                  example: "securePassword123"
       responses:
         '200':
-          description: An array of toppings
+          description: Login successful, returns JWT token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        '401':
+          description: Invalid credentials
+
+  #========================== Users ==========================
+  /api/users:
+    get:
+      tags:
+        - Users
+      summary: Get all users (Admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of users
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Topping'
+                  $ref: '#/components/schemas/User'
 
-  /toppings/{id}:
+  /api/users/{id}:
     get:
       tags:
-        - Toppings
-      summary: Get a topping by ID
+        - Users
+      summary: Get user by ID
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -233,45 +280,77 @@ paths:
             type: integer
       responses:
         '200':
-          description: Topping data
+          description: User data
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Topping'
+                $ref: '#/components/schemas/User'
         '404':
-          description: Topping not found
+          description: User not found
+
+  #========================== User Profile ==========================
+  /api/me:
+    get:
+      tags:
+        - Users
+      summary: Get current user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current user data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
     put:
       tags:
-        - Toppings
-      summary: Update a topping by ID
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - Users
+      summary: Update current user profile
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ToppingUpdateInput'
+              $ref: '#/components/schemas/UserUpdateInput'
       responses:
         '200':
-          description: Topping updated successfully
-    delete:
+          description: Profile updated successfully
+
+  #========================== Cart ==========================
+  /api/cart:
+    get:
       tags:
-        - Toppings
-      summary: Delete a topping by ID
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - Cart
+      summary: Get current user's cart
+      security:
+        - bearerAuth: []
       responses:
         '200':
-          description: Topping deleted successfully
+          description: User's cart items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CartItem'
+    post:
+      tags:
+        - Cart
+      summary: Add item to cart
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemInput'
+      responses:
+        '201':
+          description: Item added to cart
 
   #========================== Promotions ==========================
   /promotions:
@@ -841,7 +920,69 @@ paths:
           description: Order item deleted successfully
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      
   schemas:
+    User:
+      type: object
+      properties:
+        user_id:
+          type: integer
+        full_name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone_number:
+          type: string
+        role:
+          type: string
+          enum: [user, admin]
+        created_at:
+          type: string
+          format: date-time
+
+    UserUpdateInput:
+      type: object
+      properties:
+        full_name:
+          type: string
+        phone_number:
+          type: string
+        current_password:
+          type: string
+        new_password:
+          type: string
+
+    CartItem:
+      type: object
+      properties:
+        cart_item_id:
+          type: integer
+        product_id:
+          type: integer
+        quantity:
+          type: integer
+        customizations:
+          type: object
+          additionalProperties: true
+
+    CartItemInput:
+      type: object
+      properties:
+        product_id:
+          type: integer
+        quantity:
+          type: integer
+        customizations:
+          type: object
+          additionalProperties: true
+          description: Key-value pairs of product customizations
+
     Product:
       type: object
       properties:
@@ -906,43 +1047,6 @@ components:
           type: number
           format: float
           example: 120.00
-    Topping:
-      type: object
-      properties:
-        topping_id:
-          type: integer
-          example: 1
-        name:
-          type: string
-          example: "เปปเปอโรนี"
-        price:
-          type: number
-          example: 59.00
-        category:
-          type: string
-          example: "Meat"
-        is_available:
-          type: boolean
-    ToppingInput:
-      type: object
-      properties:
-        name:
-          type: string
-        price:
-          type: number
-        category:
-          type: string
-    ToppingUpdateInput:
-      type: object
-      properties:
-        name:
-          type: string
-        price:
-          type: number
-        category:
-          type: string
-        is_available:
-          type: boolean
     Promotion:
       type: object
       properties:
