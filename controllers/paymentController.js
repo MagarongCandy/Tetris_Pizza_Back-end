@@ -441,11 +441,15 @@ export const getUserOrderHistory = async (req, res) => {
   const client = await db.getConnection();
   
   try {
-    // Verify the requesting user has permission
-    if (req.user.id !== user_id && req.user.role !== 'admin') {
+    // Check if the user is authorized to view this order history
+    // Users can view their own order history, admins can view any user's order history
+    const userId = req.user.id.toString();
+    const requestedUserId = user_id.toString();
+    
+    if (userId !== requestedUserId && req.user.role !== 'admin') {
       return res.status(403).json({
         success: false,
-        error: 'Not authorized to access this resource'
+        error: 'Not authorized to access this resource. You can only view your own order history.'
       });
     }
     
