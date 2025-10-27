@@ -97,6 +97,46 @@ export const updateUserRoleAndCoins = async (req, res) => {
 };
 
 // Delete a user by user_id (Admin only)
+// Add balance to a user's account (Admin only)
+export const addBalance = async (req, res) => {
+  const { userId } = req.params;
+  const { amount } = req.body;
+
+  // Validate that amount is a positive number
+  if (typeof amount !== 'number' || amount <= 0) {
+    return res.status(400).json({ message: 'Please provide a valid positive amount to add.' });
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE users
+       SET
+         coins = coins + $1,
+         updated_at = NOW()
+       WHERE user_id = $2
+       RETURNING
+         user_id as "userId",
+         email,
+         full_name as "fullName",
+         role,
+         coins`, 
+      [amount, userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.status(200).json({
+      message: `Successfully added ${amount} coins.`,
+      user: result.rows[0],
+    });
+  } catch (error) {
+    console.error("Error adding balance to user:", error);
+    res.status(500).json({ message: 'Internal Server Error' });
+  }
+};
+
 export const deleteUser = async (req, res) => {
   const { userId } = req.params;
 

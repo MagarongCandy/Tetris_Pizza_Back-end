@@ -60,7 +60,7 @@ function parseOptionalBirthdate(rawValue) {
 
 // ✅ ฟังก์ชันสมัครสมาชิก (Register)
 export async function register(req, res) {
-  const { email, password, fullName, phoneNumber, gender, birthdate } =
+  const { email, password, fullName, phoneNumber, gender, birthdate, order_type } = // Add order_type
     req.body ?? {};
 
   // ตรวจว่ามีอีเมลและรหัสผ่านไหม
@@ -132,9 +132,11 @@ export async function register(req, res) {
         phone_number,
         gender,
         birthdate,
+        role,
+        order_type,
         updated_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'user', $8, NOW())
       RETURNING
         user_id,
         email,
@@ -143,7 +145,9 @@ export async function register(req, res) {
         gender,
         birthdate,
         created_at,
-        updated_at
+        updated_at,
+        role,
+        order_type
     `;
 
     // เตรียมข้อมูลก่อนบันทึก
@@ -170,6 +174,7 @@ export async function register(req, res) {
       normalizedPhone,
       normalizedGender,
       parsedBirthdate,
+      order_type || 'pickup', // Default to 'pickup'
     ]);
 
     const user = result.rows[0];
@@ -304,17 +309,16 @@ export async function login(req, res) {
       role: userData.role
     });
 
-    // Include user details in the JWT payload
+    // Include user details in the JWT payload (excluding role for security)
     const payload = { 
       userId: userData.user_id, 
       full_name: userData.full_name || `User ${userData.user_id}`,
-      email: userData.email,
-      role: userData.role || 'user'
+      email: userData.email
     };
     
     console.log('JWT Payload:', payload); // Debug log
     const token = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: "7d",
+      expiresIn: "1d",
     });
 
     return res.status(200).json({

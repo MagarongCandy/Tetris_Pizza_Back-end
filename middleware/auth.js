@@ -35,9 +35,11 @@ export const authorize = (allowedRoles) => {
             const real = result.rows[0];
 
             // Check if the user's role is in the list of allowed roles
+            const userRole = real.role || 'user'; // Default to 'user' if role is null/undefined
+
+            // Check if the user's role is in the list of allowed roles
             if (allowedRoles && allowedRoles.length > 0) {
-                const userRole = real.role;
-                if (!userRole || !allowedRoles.includes(userRole)) {
+                if (!allowedRoles.includes(userRole)) {
                     return res.status(403).json({
                         message: "Forbidden: You do not have the required role",
                     });
@@ -45,15 +47,19 @@ export const authorize = (allowedRoles) => {
             }
 
             // Create a consistent user object with full_name support
+            // Exclude role from decoded token and use the one from database
+            const { role: _, ...decodedWithoutRole } = decoded;
+            
             req.user = {
                 id: userId,
                 user_id: userId, // For backward compatibility
                 userId: userId, // For backward compatibility
                 full_name: real.full_name || null,
                 email: real.email || null,
-                role: real.role || "user",
-                // Include all other token fields
-                ...decoded,
+                order_type: real.order_type, // Add order_type
+                role: userRole,
+                // Include other token fields except role
+                ...decodedWithoutRole,
             };
 
             // For backward compatibility, add username as an alias to full_name or email

@@ -1,80 +1,48 @@
-import jwt from "jsonwebtoken";
 import pool from "../services/database.js";
-import dotenv from "dotenv";
-
-dotenv.config();
 
 const getMe = async (req, res) => {
-  if (req.method !== "GET") {
-    return res.status(405).json({ message: "Method Not Allowed" });
+  // The `authorize` middleware has already verified the token and attached `req.user`.
+  const userId = req.user?.userId;
+
+  if (!userId) {
+    return res.status(401).json({ message: "Unauthorized: User not found in request" });
   }
-
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ message: "Unauthorized" });
-  }
-
-  const token = authHeader.split(" ")[1];
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const userId = decoded.userId;
-
+    // We still query to get the most up-to-date data, including fields not in req.user (like coins).
     const { rows } = await pool.query(
-      'SELECT user_id as "userId", full_name AS "fullName", email, phone_number AS "phoneNumber", coins AS "balance", role FROM users WHERE user_id = $1',
+      'SELECT user_id as "userId", full_name AS "fullName", email, phone_number AS "phoneNumber", coins AS "balance", role, order_type AS "orderType" FROM users WHERE user_id = $1',
       [userId],
     );
 
     if (rows.length === 0) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({ message: "User not found in database" });
     }
 
-    const user = rows[0];
+    // Send the complete, up-to-date user profile.
+    res.status(200).json(rows[0]);
 
-    res.status(200).json({
-      userId: user.userId,
-      fullName: user.fullName,
-      email: user.email,
-      phoneNumber: user.phoneNumber,
-      balance: user.balance,
-      role: user.role,
-    });
   } catch (error) {
-    if (
-      error.name === "JsonWebTokenError" ||
-      error.name === "TokenExpiredError"
-    ) {
-      return res.status(401).json({ message: "Invalid or expired token" });
-    }
-    console.error(error);
+    console.error("Error fetching user profile:", error);
     res.status(500).json({ message: "Internal Server Error" });
   }
 };
 
 // Update user profile
 const updateUser = async (req, res) => {
-  if (req.method !== "PATCH") {
-    return res.status(405).json({ message: "Method Not Allowed" });
+  const userId = req.user?.userId;
+  const { fullName, phoneNumber, orderType } = req.body;
+
+  if (!userId) {
+    return res.status(401).json({ message: "Unauthorized: User not found in request" });
   }
-
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ message: "Unauthorized" });
-  }
-
-  const token = authHeader.split(" ")[1];
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const userId = decoded.userId;
-    const { fullName, phoneNumber } = req.body;
 
     // Validate input
-    if (!fullName && !phoneNumber) {
+    if (!fullName && !phoneNumber && !orderType) {
       return res.status(400).json({
-        message: "กรุณาระบุข้อมูลที่ต้องการอัปเดต (fullName หรือ phoneNumber)",
+        message: "กรุณาระบุข้อมูลที่ต้องการอัปเดต (fullName, phoneNumber, หรือ orderType)",
       });
     }
 
@@ -100,6 +68,11 @@ const updateUser = async (req, res) => {
     if (fullName) {
       updateFields.push(`full_name = $${paramIndex++}`);
       queryParams.push(fullName.trim());
+    }
+
+    if (orderType) {
+      updateFields.push(`order_type = $${paramIndex++}`);
+      queryParams.push(orderType);
     }
 
     if (phoneNumber) {
@@ -136,14 +109,48 @@ const updateUser = async (req, res) => {
     });
   } catch (error) {
     console.error("Error updating user:", error);
-    if (
-      error.name === "JsonWebTokenError" ||
-      error.name === "TokenExpiredError"
-    ) {
-      return res.status(401).json({ message: "Invalid or expired token" });
-    }
     res.status(500).json({ message: "เกิดข้อผิดพลาดในการอัปเดตข้อมูลผู้ใช้" });
   }
 };
 
-export { getMe, updateUser };
+const addTestBalance = async (req, res) => {
+  const userId = req.user?.userId;
+  const { amount } = req.body;
+
+  if (!userId) {
+    return res.status(401).json({ message: "กรุณาเข้าสู่ระบบ" });
+  }
+
+  if (typeof amount !== 'number' || amount <= 0) {
+    return res.status(400).json({ message: 'กรุณาใส่ตัวเลขให้ถูกต้อง' });
+  }
+
+  // Optional: Add a limit for safety in a test environment
+  if (amount > 1000) { // Example limit
+    return res.status(400).json({ message: 'ไม่สามารถใส่จำนวนเงินมากกว่า 1,000 บาทได้' });
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE users
+       SET coins = coins + $1, updated_at = NOW()
+       WHERE user_id = $2
+       RETURNING user_id as "userId", email, full_name as "fullName", coins`, 
+      [amount, userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.status(200).json({
+      message: `Successfully added ${amount} test coins.`,
+      user: result.rows[0],
+    });
+  } catch (error) {
+    console.error("Error adding test balance:", error);
+    res.status(500).json({ message: 'Internal Server Error' });
+  }
+};
+
+export { getMe, updateUser, addTestBalance };

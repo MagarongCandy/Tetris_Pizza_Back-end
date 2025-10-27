@@ -224,7 +224,6 @@ export const purchaseMenu = async (req, res) => {
 
 export const getUserTransactions = async (req, res) => {
   try {
-    // First, get all transactions with user and order info
     const transactionsResult = await db.query(
       `SELECT 
         t.transaction_id, 
@@ -238,14 +237,22 @@ export const getUserTransactions = async (req, res) => {
         o.total_amount, 
         o.status as order_status,
         u.email as user_email, 
-        u.full_name as user_name
+        u.full_name as user_name,
+        u.order_type,
+        json_build_object(
+          'address_line1', ad.address_line1,
+          'sub_district', ad.sub_district,
+          'city', ad.city,
+          'province', ad.province,
+          'postal_code', ad.postal_code
+        ) as primary_address
       FROM transactions t
       LEFT JOIN orders o ON t.order_id::text = o.order_id::text
       LEFT JOIN users u ON t.user_id::text = u.user_id::text
+      LEFT JOIN addresses ad ON u.user_id::text = ad.user_id::text AND ad.is_default = true
       ORDER BY t.created_at DESC`
     );
 
-    // For each transaction with an order, get the order items
     const transactionsWithItems = await Promise.all(
       transactionsResult.rows.map(async (tx) => {
         if (!tx.order_id) return { ...tx, items: [] };
