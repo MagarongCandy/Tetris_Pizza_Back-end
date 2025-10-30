@@ -11,7 +11,7 @@ const getMe = async (req, res) => {
   try {
     // We still query to get the most up-to-date data, including fields not in req.user (like coins).
     const { rows } = await pool.query(
-      'SELECT user_id as "userId", full_name AS "fullName", email, phone_number AS "phoneNumber", coins AS "balance", role, order_type AS "orderType" FROM users WHERE user_id = $1',
+      'SELECT user_id as "userId", full_name AS "fullName", email, phone_number AS "phoneNumber", coins AS "balance", role, order_type AS "orderType", profile_url as "profileUrl" FROM users WHERE user_id = $1',
       [userId],
     );
 
@@ -31,19 +31,32 @@ const getMe = async (req, res) => {
 // Update user profile
 const updateUser = async (req, res) => {
   const userId = req.user?.userId;
-  const { fullName, phoneNumber, orderType } = req.body;
+  const { fullName, phoneNumber, orderType, profileUrl, email } = req.body;
 
   if (!userId) {
     return res.status(401).json({ message: "Unauthorized: User not found in request" });
   }
 
   try {
-
     // Validate input
-    if (!fullName && !phoneNumber && !orderType) {
+    if (!fullName && !phoneNumber && !orderType && !profileUrl && !email) {
       return res.status(400).json({
-        message: "กรุณาระบุข้อมูลที่ต้องการอัปเดต (fullName, phoneNumber, หรือ orderType)",
+        message: "กรุณาระบุข้อมูลที่ต้องการอัปเดต (fullName, email, phoneNumber, orderType, หรือ profileUrl)",
       });
+    }
+
+    // Check if email already exists (if being updated)
+    if (email) {
+      const existingEmail = await pool.query(
+        "SELECT user_id FROM users WHERE email = $1 AND user_id != $2",
+        [email, userId],
+      );
+
+      if (existingEmail.rows.length > 0) {
+        return res
+          .status(409)
+          .json({ message: "อีเมลนี้มีการใช้งานแล้ว" });
+      }
     }
 
     // Check if phone number already exists (if being updated)
@@ -70,6 +83,11 @@ const updateUser = async (req, res) => {
       queryParams.push(fullName.trim());
     }
 
+    if (email) {
+      updateFields.push(`email = $${paramIndex++}`);
+      queryParams.push(email.trim());
+    }
+
     if (orderType) {
       updateFields.push(`order_type = $${paramIndex++}`);
       queryParams.push(orderType);
@@ -78,6 +96,11 @@ const updateUser = async (req, res) => {
     if (phoneNumber) {
       updateFields.push(`phone_number = $${paramIndex++}`);
       queryParams.push(phoneNumber.trim());
+    }
+
+    if (profileUrl) {
+      updateFields.push(`profile_url = $${paramIndex++}`);
+      queryParams.push(profileUrl.trim());
     }
 
     // Add updated_at and user_id to query params
@@ -93,6 +116,7 @@ const updateUser = async (req, res) => {
         email,
         full_name as "fullName",
         phone_number as "phoneNumber",
+        profile_url as "profileUrl",
         created_at as "createdAt",
         updated_at as "updatedAt"
     `;

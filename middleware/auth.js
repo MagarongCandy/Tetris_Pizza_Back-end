@@ -15,11 +15,10 @@ export const authorize = (allowedRoles) => {
 
         try {
             // Verify and decode the token
-            //
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-            // Handle different JWT payload structures
-            const userId = decoded.id || decoded.user_id || decoded.userId;
+            // Handle different JWT payload structures and ensure consistent userId
+            const userId = decoded.userId || decoded.user_id || decoded.id;
 
             const result = await database.query(
                 `SELECT * FROM users WHERE user_id=$1`,
@@ -46,8 +45,16 @@ export const authorize = (allowedRoles) => {
                 }
             }
 
-            // Create a consistent user object with full_name support
-            // Exclude role from decoded token and use the one from database
+            // Create a consistent user object with all necessary fields
+            req.user = {
+                userId: real.user_id,
+                email: real.email,
+                fullName: real.full_name,
+                role: userRole,
+                // Add any other user fields you need in your routes
+            };
+            
+            // Continue to the next middleware/route handler
             const { role: _, ...decodedWithoutRole } = decoded;
             
             req.user = {
