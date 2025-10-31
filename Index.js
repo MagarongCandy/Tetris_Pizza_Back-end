@@ -51,6 +51,8 @@ app.use(cors(corsOptions));
 // Handle preflight requests
 app.options('*', cors(corsOptions));
 
+app.use('/uploads', express.static('uploads'));
+
 // Body parser configuration - should come after CORS
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));

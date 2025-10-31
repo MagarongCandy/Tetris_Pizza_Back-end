@@ -31,17 +31,20 @@ const getMe = async (req, res) => {
 // Update user profile
 const updateUser = async (req, res) => {
   const userId = req.user?.userId;
-  const { fullName, phoneNumber, orderType, profileUrl, email } = req.body;
+  
+  // 1. ข้อมูล Text จะมาจาก req.body (ที่ Multer แยกมาให้)
+  // (นำ profileUrl ออกจาก req.body เพราะเราจะรับจาก req.file แทน)
+  const { fullName, phoneNumber, orderType, email } = req.body; 
 
   if (!userId) {
     return res.status(401).json({ message: "Unauthorized: User not found in request" });
   }
 
   try {
-    // Validate input
-    if (!fullName && !phoneNumber && !orderType && !profileUrl && !email) {
+    // 2. ปรับ Validation: ต้องมีข้อมูล text หรือ "ไฟล์ใหม่"
+    if (!fullName && !phoneNumber && !orderType && !email && !req.file) { // <-- เพิ่ม !req.file
       return res.status(400).json({
-        message: "กรุณาระบุข้อมูลที่ต้องการอัปเดต (fullName, email, phoneNumber, orderType, หรือ profileUrl)",
+        message: "กรุณาระบุข้อมูลที่ต้องการอัปเดต",
       });
     }
 
@@ -98,10 +101,17 @@ const updateUser = async (req, res) => {
       queryParams.push(phoneNumber.trim());
     }
 
-    if (profileUrl) {
+    // --- 3. นี่คือส่วนที่แก้ไขหลัก ---
+    // เปลี่ยนจาก 'if (profileUrl)' เป็น 'if (req.file)'
+    if (req.file) {
+      // req.file คือข้อมูลไฟล์ที่ Multer จัดการให้
+      // สร้าง URL path ที่ถูกต้อง (ที่เราตั้งค่าใน app.js)
+      const newProfileUrl = `/uploads/${req.file.filename}`;
+      
       updateFields.push(`profile_url = $${paramIndex++}`);
-      queryParams.push(profileUrl.trim());
+      queryParams.push(newProfileUrl); // ใช้ URL ใหม่ที่สร้าง
     }
+    // ---------------------------------
 
     // Add updated_at and user_id to query params
     updateFields.push(`updated_at = NOW()`);
@@ -133,7 +143,8 @@ const updateUser = async (req, res) => {
     });
   } catch (error) {
     console.error("Error updating user:", error);
-    res.status(500).json({ message: "เกิดข้อผิดพลาดในการอัปเดตข้อมูลผู้ใช้" });
+    // 4. ส่ง Error ที่แท้จริงกลับไป (เผื่อ Error มาจาก Multer)
+    res.status(500).json({ message: error.message || "เกิดข้อผิดพลาดในการอัปเดตข้อมูลผู้ใช้" });
   }
 };
 
